@@ -51,6 +51,14 @@ function mtime(file: string): number {
 	}
 }
 
+function sizeOf(file: string): number {
+	try {
+		return statSync(file).size;
+	} catch {
+		return 0;
+	}
+}
+
 function startedAt(file: string): number {
 	try {
 		return Number(readFileSync(file, "utf8").trim()) || 0;
@@ -68,20 +76,24 @@ function since(ms: number): string {
 }
 
 function tail(file: string, lines: number): string {
-	let size;
-	try {
-		size = statSync(file).size;
-	} catch {
-		return "";
-	}
+	const size = sizeOf(file);
 	if (!size) return "";
 	const budget = Math.min(size, 256 * 1024);
 	const buffer = Buffer.alloc(budget);
-	const handle = openSync(file, "r");
-	readSync(handle, buffer, 0, budget, size - budget);
-	closeSync(handle);
+	let handle: number | undefined;
+	try {
+		handle = openSync(file, "r");
+		readSync(handle, buffer, 0, budget, size - budget);
+	} catch {
+		return "";
+	} finally {
+		if (handle !== undefined) closeSync(handle);
+	}
 	const rows = buffer.toString("utf8").split("\n");
 	if (size > budget) rows.shift();
+	// A normal log ends with a newline, which splits into a trailing empty row.
+	// Drop it, or TAIL_LINES would return one line too few.
+	if (rows.at(-1) === "") rows.pop();
 	return rows.slice(-lines).join("\n").trimEnd();
 }
 
@@ -125,11 +137,12 @@ export default function (pi: ExtensionAPI) {
 				continue;
 			}
 
-			// Claim it before sending: a throwing send must not loop.
+			// Claim it before sending: a throwing send must not loop. It must not
+			// take the poller down either, hence the catch around the send.
 			handled.set(name, ended);
 
 			const log = join(dir, `${name}.log`);
-			const bytes = mtime(log) ? statSync(log).size : 0;
+			const bytes = sizeOf(log);
 			const started = startedAt(join(dir, `${name}.started`));
 			const parts = [`${name} finished`, `exit=${code}`];
 			if (started) parts.push(`elapsed=${since(ended - started)}`);
@@ -137,17 +150,21 @@ export default function (pi: ExtensionAPI) {
 			parts.push(`log=${log}`);
 			const body = tail(log, TAIL_LINES);
 
-			pi.sendMessage(
-				{
-					customType: "ptmux",
-					content: [parts.join(" · "), body && "---", body]
-						.filter(Boolean)
-						.join("\n"),
-					display: true,
-					details: { name, exit: code, log },
-				},
-				{ deliverAs: "followUp", triggerTurn: true },
-			);
+			try {
+				pi.sendMessage(
+					{
+						customType: "ptmux",
+						content: [parts.join(" · "), body && "---", body]
+							.filter(Boolean)
+							.join("\n"),
+						display: true,
+						details: { name, exit: code, log },
+					},
+					{ deliverAs: "followUp", triggerTurn: true },
+				);
+			} catch {
+				// Already claimed above; the outcome stays consumed either way.
+			}
 		}
 	};
 
