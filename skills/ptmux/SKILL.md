@@ -27,11 +27,28 @@ The output names the log file and prints the exact tmux command behind the task,
 
 ## Collecting the result
 
+**Start it and end the turn.** A finished task wakes you with a message carrying its
+exit code and the last 40 lines of output. Do not stay in the turn waiting for it:
+waiting is what the task was detached to avoid.
+
+```sh
+ptmux start build -- make -j8
+```
+
+Then report what you started and stop. When the task settles you get a message
+shaped like `build finished · exit=0 · elapsed=2m14s · log=...` followed by the tail.
+
+If the turn needs the answer before it can continue — it usually does not — use
+`wait`, which blocks until the exit code appears:
+
 ```sh
 ptmux wait build
 ```
 
-`wait` blocks until the task writes its exit code, then prints the state line and the last 40 lines of output, and exits with the command's own exit code. Give the bash tool a `timeout` longer than `wait`'s deadline (1800 s default, raise it with `--timeout`).
+`wait` prints the state line and the last 40 lines, and exits with the command's
+own exit code. Give the bash tool a `timeout` longer than `wait`'s deadline
+(1800 s default, raise it with `--timeout`). A task consumed this way is not
+announced again.
 
 For work that is expected to keep running, take one cheap reading instead of blocking:
 
@@ -58,6 +75,11 @@ ptmux ls                        # tasks in this session's namespace
 
 ## Notes
 
+- The notifier watches the current session's namespace only, and only writes it
+  can see: tasks that exit with a code. A task started with `--ns` other than
+  `PTMUX_NS`, and a task that vanishes (`gone`, e.g. after a reboot), still need
+  `status`. Outside pi — CI, cron, a subagent, `pi -p` — nothing is running to be
+  notified, so there `wait` is the only way to see the outcome.
 - Tasks are namespaced per pi session (`PTMUX_NS`, else `PI_SESSION_ID`). `ptmux ls --all` shows every namespace; `--ns <name>` addresses one.
 - Output files are capped at 100 MiB; a task that floods the log is stopped by the kernel and reports `capped=1`.
 - `ptmux raw -- <tmux args>` passes straight through to the private server when a command is missing.

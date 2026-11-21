@@ -42,15 +42,31 @@ The bash tool's complaint is a call that blocks; some work genuinely must block,
 
 The polling lives in the process, not in the turn. Five timer reads a second inside a waiting client cost nothing; the same cadence driven by the model costs a turn per sample, and that is exactly the pattern the audit found — 469 `capture-pane` calls, about 231k tokens of terminal text, 30 % of it blank lines, one session polled 83 times for a job that ended once. A single blocking call replaces all of it.
 
-## Why there is no pi extension and no tool
+## Why the model gets a CLI and not a tool
 
 The model already has a shell. A tool wrapper around this CLI would add a schema, a permission surface, and an install step to reach the same binary, and would hide the tmux command the design is trying to teach. As a CLI the same artifact works in pi, in a terminal, in CI, and in any other harness with a bash tool.
 
 Discovery comes from the bundled skill, which is also where the guidance lives — next to the mechanism, loaded when it is relevant, instead of in a system prompt on every turn.
 
+## Why the extension only notifies
+
+The first version had no extension at all, on the rule that a mechanism earns its place by a failure that was observed first. The failure was then observed, and it was not the one expected: `start` followed by `status` is not a workflow a model performs. Faced with a task it wants the outcome of, it calls `wait`, which recreates exactly the blocking call the tool was built to remove — and when it does not call `wait`, the turn ends and nothing ever tells it the task finished. Detaching the process was never the hard part; detaching the *outcome* was.
+
+So the extension exists for one reason: `pi.sendMessage(..., { deliverAs: "followUp", triggerTurn: true })` wakes an idle session. A CLI cannot do that. A process with no handle into pi can write files; only code running inside pi can start a turn.
+
+Everything else stays in the CLI, deliberately. The extension reads `<name>.done` and `<name>.log` — the same two files `status` reads — and owns no state of its own. It cannot start, stop, or classify a task. The rule the extension is allowed to break is "no code inside pi"; the rule it does not break is "one source of truth for the outcome".
+
+Two guards, because a self-wake is the cheapest infinite loop available:
+
+- A task is claimed in a `name -> done mtime` map *before* the message is sent, so a throw cannot replay it.
+- `session_start` seeds that map from the `.done` files already on disk. Without it, `/resume` would announce every task the session ever ran.
+- `ptmux wait` writes `<name>.ack`, and the notifier stays quiet for a task acked after its `.done`. A synchronous consumer must not also get a turn about it.
+
 ## Deliberate limits
 
 - Output is capped at 100 MiB by `ulimit -f`, enforced by the kernel without a supervisor. A job that floods the log is killed by SIGXFSZ and reports `capped=1`, with the exit code corrupted to 141 in the process.
 - Files live under `$TMPDIR/ptmux/<namespace>/` and are swept after seven days, unless the namespace still has a live session.
-- Nothing wakes the agent when a task finishes. The task ends; a later `status` or `wait` finds out. Adding a watcher was rejected on the rule that a mechanism earns its place by a failure that was observed first.
+- A task that exits is announced. A task that vanishes (`gone`, e.g. after a reboot) is not: there is no exit code to read, and inventing one would make the two states indistinguishable. `status` still reports it.
+- Only tasks in the current session's namespace are announced, derived the same way the CLI derives it. A task started with an explicit `--ns` other than `PTMUX_NS` is invisible to the notifier.
+- Outside a live pi process there is nobody to notify: `pi -p`, CI, cron, and subagents still need `wait`.
 - `attach` needs a terminal, so it is for the human. The agent's route to the same information is `logs`.

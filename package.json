@@ -8,8 +8,13 @@
 	},
 	"files": [
 		"ptmux.mjs",
-		"skills"
+		"extensions",
+		"skills",
+		"DESIGN.md"
 	],
+	"pi": {
+		"extensions": ["./extensions/ptmux-notify.ts"]
+	},
 	"keywords": [
 		"pi-package",
 		"tmux",

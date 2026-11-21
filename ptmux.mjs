@@ -114,6 +114,7 @@ function paths(ns, name) {
 		script: join(dir, `${name}.sh`),
 		log: join(dir, `${name}.log`),
 		done: join(dir, `${name}.done`),
+		ack: join(dir, `${name}.ack`),
 		started: join(dir, `${name}.started`),
 	};
 }
@@ -260,7 +261,7 @@ function cmdStart(argv) {
 	if (sessions().has(p.session)) die(`${name} is already running; kill it first`);
 	if (!existsSync(cwd)) die(`no such directory: ${cwd}`);
 	mkdirSync(p.dir, { recursive: true });
-	for (const file of [p.log, p.done]) if (existsSync(file)) unlinkSync(file);
+	for (const file of [p.log, p.done, p.ack]) if (existsSync(file)) unlinkSync(file);
 	writeFileSync(p.script, buildScript(p, command, cwd, timeout), { mode: 0o755 });
 	writeFileSync(p.started, String(Date.now()));
 	const args = ["new-session", "-d", "-s", p.session, "-c", cwd, "bash", p.script];
@@ -314,6 +315,8 @@ async function cmdWait(argv) {
 			console.log(line(info, name));
 			const body = tail(info.path.log, Math.min(lines, 200));
 			if (body) console.log(body);
+			// The caller has the outcome; do not let the notifier repeat it.
+			writeFileSync(info.path.ack, String(Date.now()));
 			return info.exit;
 		}
 		vanished = info.state === "gone" ? vanished + 1 : 0;
@@ -363,7 +366,8 @@ function cmdKill(argv) {
 	const running = sessions().has(p.session);
 	const existed = running || existsSync(p.log);
 	if (running) tmux(["kill-session", "-t", p.session]);
-	for (const file of [p.script, p.log, p.done, p.started]) rmSync(file, { force: true });
+	for (const file of [p.script, p.log, p.done, p.ack, p.started])
+		rmSync(file, { force: true });
 	if (!existed) die(`no such task: ${name}`, 3);
 	console.log(`${name} killed`);
 	return 0;
