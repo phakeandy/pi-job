@@ -13,14 +13,14 @@ npm install -g ptmux
 Or, without npm — this is also how a pi user gets it on the agent's `PATH`:
 
 ```sh
-git clone https://github.com/<you>/ptmux ~/src/ptmux
-ln -s ~/src/ptmux/ptmux.mjs ~/.pi/agent/bin/ptmux
+git clone https://github.com/phakeandy/pi-ptmux ~/src/pi-ptmux
+ln -s ~/src/pi-ptmux/ptmux.mjs ~/.pi/agent/bin/ptmux
 ```
 
 The bundled skill teaches a pi agent when and how to use it:
 
 ```sh
-pi install npm:ptmux     # or: pi install ~/src/ptmux
+pi install npm:ptmux     # or: pi install ~/src/pi-ptmux
 ```
 
 Requires Node 18+, bash, and tmux. `--timeout` additionally needs `timeout(1)` from coreutils.

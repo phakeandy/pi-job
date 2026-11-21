@@ -2,6 +2,14 @@
 	"name": "ptmux",
 	"version": "0.1.0",
 	"description": "Run shell commands that outlive the turn in a private tmux server",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/phakeandy/pi-ptmux.git"
+	},
+	"homepage": "https://github.com/phakeandy/pi-ptmux#readme",
+	"bugs": {
+		"url": "https://github.com/phakeandy/pi-ptmux/issues"
+	},
 	"type": "module",
 	"bin": {
 		"ptmux": "./ptmux.mjs"
