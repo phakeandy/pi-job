@@ -161,15 +161,28 @@ function since(ms) {
 	return `${Math.floor(seconds / 86400)}d`;
 }
 
+function exitedInfo(p, code) {
+	const bytes = sizeOf(p.log);
+	let ended;
+	try {
+		ended = statSync(p.done).mtimeMs;
+	} catch {
+		ended = Date.now();
+	}
+	return { state: "exited", exit: code, bytes, ended, capped: bytes >= CAP, path: p };
+}
+
 function describe(ns, name) {
 	const p = paths(ns, name);
 	const code = readDone(p.done);
-	if (code !== undefined) {
-		const bytes = sizeOf(p.log);
-		const ended = statSync(p.done).mtimeMs;
-		return { state: "exited", exit: code, bytes, ended, capped: bytes >= CAP, path: p };
-	}
+	if (code !== undefined) return exitedInfo(p, code);
 	if (sessions().has(p.session)) return { state: "running", path: p };
+	// The wrapper writes .done immediately before its pane exits, so a session
+	// that is already gone must have left an exit code. Re-read after the
+	// session check: the first read can land between tee closing the log and
+	// bash writing .done, and a fast task would otherwise be called `gone`.
+	const late = readDone(p.done);
+	if (late !== undefined) return exitedInfo(p, late);
 	if (existsSync(p.log)) return { state: "gone", path: p };
 	return undefined;
 }
@@ -192,11 +205,20 @@ function tail(file, lines) {
 	if (!size) return "";
 	const budget = Math.min(size, 256 * 1024);
 	const buffer = Buffer.alloc(budget);
-	const handle = openSync(file, "r");
-	readSync(handle, buffer, 0, budget, size - budget);
-	closeSync(handle);
+	let handle;
+	try {
+		handle = openSync(file, "r");
+		readSync(handle, buffer, 0, budget, size - budget);
+	} catch {
+		return "";
+	} finally {
+		if (handle !== undefined) closeSync(handle);
+	}
 	const rows = buffer.toString("utf8").split("\n");
 	if (size > budget) rows.shift();
+	// A normal log ends with a newline, which splits into a trailing empty row.
+	// Drop it, or `-n 5` would return four lines.
+	if (rows.at(-1) === "") rows.pop();
 	return rows.slice(-lines).join("\n").trimEnd();
 }
 
@@ -268,7 +290,12 @@ function cmdStart(argv) {
 	const result = tmux(args);
 	if (result.status !== 0) {
 		rmSync(p.script, { force: true });
-		die(result.stderr.trim() || "tmux new-session failed");
+		rmSync(p.started, { force: true });
+		die(
+			result.error
+				? `cannot run tmux: ${result.error.message}`
+				: result.stderr?.trim() || "tmux new-session failed",
+		);
 	}
 	const info = describe(ns, name) ?? { state: "running", path: p };
 	console.log(line(info, name));
