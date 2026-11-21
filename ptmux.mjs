@@ -91,12 +91,6 @@ function intFlag(argv, name, fallback) {
 	return value;
 }
 
-function positive(raw, label) {
-	const value = Number(raw);
-	if (!Number.isFinite(value) || value <= 0) die(`${label} must be a positive number`);
-	return value;
-}
-
 function namespace(argv) {
 	const explicit = takeFlag(argv, "--ns") ?? process.env.PTMUX_NS;
 	const derived =
