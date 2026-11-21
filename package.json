@@ -13,7 +13,8 @@
 		"DESIGN.md"
 	],
 	"pi": {
-		"extensions": ["./extensions/ptmux-notify.ts"]
+		"extensions": ["./extensions/ptmux-notify.ts"],
+		"skills": ["./skills"]
 	},
 	"keywords": [
 		"pi-package",
