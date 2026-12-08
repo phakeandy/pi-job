@@ -21,7 +21,7 @@
 		"DESIGN.md"
 	],
 	"pi": {
-		"extensions": ["./extensions/ptmux-notify.ts"],
+		"extensions": ["./extensions/ptmux-notify.ts", "./extensions/bash-guard.ts"],
 		"skills": ["./skills"]
 	},
 	"keywords": [

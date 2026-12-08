@@ -62,6 +62,16 @@ Two guards, because a self-wake is the cheapest infinite loop available:
 - `session_start` seeds that map from the `.done` files already on disk. Without it, `/resume` would announce every task the session ever ran.
 - `ptmux wait` writes `<name>.ack`, and the notifier stays quiet for a task acked after its `.done`. A synchronous consumer must not also get a turn about it.
 
+## Why a deadline and a hint, not a promotion
+
+The remaining hole was the model that never reaches for `ptmux` at all: it runs the command in the plain bash tool, the turn blocks, and nothing bounds it — pi's bash tool has no default timeout. The alternative that closes it in one step is promotion: run every command under `ptmux`, wait 30 s in the foreground, and hand back a job name instead of an answer. That is what `@richardgill/pi-tmux-bash` and `dsh-tool-bash` do (`promoteOnTimeout`, default 120 s), and it is the stronger mechanism — the choice is removed rather than taught.
+
+It is also a different tool. Every call would pay tmux plus `ptmux` startup, the model would get a background job id for work it wanted the answer to, and the result shape would have to keep matching the built-in bash tool across pi releases — a divergence the tool exists to avoid. Keeping the built-in bash tool and giving it a deadline pays a fraction of that: the call semantics stay pi's, and the only thing added is a bound.
+
+What makes the bound enough is where the message lands. A skill is documentation read before the command; this message is read at the failure, in the turn that caused it, quoting both ways out — `ptmux start` to detach and an explicit `timeout` to keep blocking. That is the same lever the audit pointed at: the model's suspicion that a command is slow is right far more often than the base rate, so it needs a signal at the moment of the guess, not a rule to remember.
+
+The deadline is 60 s, not the 120 s dsh defaults to. Only 2.4 % of calls in the audit ran past a minute, so 60 s is already past the tail of the distribution; the minute a killed command loses is the price of the bound, and it is paid only by a call that was going to block anyway.
+
 ## Deliberate limits
 
 - Output is capped at 100 MiB by `ulimit -f`, enforced by the kernel without a supervisor. A job that floods the log is killed by SIGXFSZ and reports `capped=1`, with the exit code corrupted to 141 in the process.

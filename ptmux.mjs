@@ -36,7 +36,7 @@ const USAGE = `usage:
   ptmux raw -- <tmux args...>
 
 environment:
-  PTMUX_NS     namespace (default: first 8 chars of PI_SESSION_ID, else parent pid)
+  PTMUX_NS     namespace (default: last 8 chars of PI_SESSION_ID, else parent pid)
 
 exit codes:
   0 done   2 usage  3 vanished  4 wait timed out   other: the command's own exit code`;
@@ -94,7 +94,7 @@ function intFlag(argv, name, fallback) {
 function namespace(argv) {
 	const explicit = takeFlag(argv, "--ns") ?? process.env.PTMUX_NS;
 	const derived =
-		explicit || (process.env.PI_SESSION_ID ?? "").slice(0, 8) || `p${process.ppid}`;
+		explicit || (process.env.PI_SESSION_ID ?? "").slice(-8) || `p${process.ppid}`;
 	if (!NS_RE.test(derived)) die(`bad namespace: ${derived}`);
 	return derived;
 }

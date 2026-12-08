@@ -9,6 +9,8 @@ description: Run a shell command that outlives the turn — dev server, watcher,
 
 Reach for `ptmux` when the command outlives the turn. Reach for the plain `bash` tool otherwise.
 
+The plain `bash` tool stops any command after 60 s unless you pass a `timeout`. If that deadline hits, the command was a `ptmux` case: start it detached instead of raising `timeout`, unless you genuinely need to block on its answer.
+
 ## Starting
 
 ```sh

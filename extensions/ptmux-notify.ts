@@ -98,14 +98,16 @@ function tail(file: string, lines: number): string {
 }
 
 /**
- * Mirrors the CLI's derivation in `namespace()`: PTMUX_NS, else the first eight
- * characters of the session id. A per-call `--ns` cannot be mirrored, so a task
- * started with an explicit `--ns` other than PTMUX_NS is not announced.
+ * Mirrors the CLI's derivation in `namespace()`: PTMUX_NS, else the last eight
+ * characters of the session id — the random tail. The session id is a UUIDv7, so
+ * its leading hex is a millisecond timestamp and sessions started within the same
+ * ~65 s would share a first-eight prefix. A per-call `--ns` cannot be mirrored, so
+ * a task started with an explicit `--ns` other than PTMUX_NS is not announced.
  */
 function deriveNs(env: NodeJS.ProcessEnv, sessionId: string): string {
 	const explicit = env.PTMUX_NS;
 	if (explicit) return explicit;
-	return sessionId.slice(0, 8);
+	return sessionId.slice(-8);
 }
 
 export default function (pi: ExtensionAPI) {
