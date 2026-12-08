@@ -1,17 +1,18 @@
 /**
- * ptmux notify
+ * job notify
  *
- * Watches the ptmux namespace of this session and, when a task writes its exit
+ * Watches the job namespaces of this session and, when a task writes its exit
  * code, injects the outcome as a message that triggers a turn. That makes
- * `ptmux start` asynchronous end to end: the model starts the task, ends its
- * turn, and is woken when the task settles.
+ * `job start` asynchronous end to end: the model starts the task, ends its turn,
+ * and is woken when the task settles.
  *
  * The CLI stays the only source of truth: this file reads the same `<name>.done`
- * and `<name>.log` that `ptmux status` reads, and writes nothing except `seen`
+ * and `<name>.log` that `job status` reads, and writes nothing except `seen`
  * bookkeeping. It never starts, stops, or interprets a task.
  *
- * `ptmux wait` writes `<name>.ack`, so a task the model already consumed in the
- * turn it started it does not come back as a second, duplicate turn.
+ * Any settling read consumes the outcome: `wait`, `status`, and `logs` all write
+ * `<name>.ack`, so a task the model already read inside its turn does not come
+ * back later as a second, stale turn.
  */
 
 import {
@@ -27,7 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-const ROOT = join(tmpdir(), "ptmux");
+const ROOT = join(tmpdir(), "pi-job");
 const POLL_MS = 1000;
 const TAIL_LINES = 40;
 const CAP = 100 * 1024 * 1024;
@@ -98,24 +99,30 @@ function tail(file: string, lines: number): string {
 }
 
 /**
- * Mirrors the CLI's derivation in `namespace()`: PTMUX_NS, else the last eight
- * characters of the session id — the random tail. The session id is a UUIDv7, so
- * its leading hex is a millisecond timestamp and sessions started within the same
- * ~65 s would share a first-eight prefix. A per-call `--ns` cannot be mirrored, so
- * a task started with an explicit `--ns` other than PTMUX_NS is not announced.
+ * The namespaces this session owns. `JOB_NS` overrides, mirroring the CLI's
+ * `namespace()`. Otherwise both derivations of the session id are watched: the
+ * CLI has keyed tasks off the last eight characters (the random tail) and before
+ * that off the first eight (the UUIDv7 timestamp). Watching both means a session
+ * that straddles the change, or an install whose extension and CLI disagree,
+ * still sees its own tasks — the mismatch that once replayed 29 finished tasks
+ * as stale receipts in a single burst.
  */
-function deriveNs(env: NodeJS.ProcessEnv, sessionId: string): string {
-	const explicit = env.PTMUX_NS;
-	if (explicit) return explicit;
-	return sessionId.slice(-8);
+function deriveNamespaces(env: NodeJS.ProcessEnv, sessionId: string): string[] {
+	const explicit = env.JOB_NS;
+	if (explicit) return [explicit];
+	const names = new Set([sessionId.slice(-8), sessionId.slice(0, 8)]);
+	names.delete("");
+	return [...names];
 }
 
 export default function (pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | undefined;
-	// name -> done mtime already handled (announced, acked, or pre-existing).
+	// "<namespace>/<name>" -> done mtime already handled (announced, acked, or
+	// pre-existing). Keyed by namespace too: the same task name can exist in two.
 	let handled = new Map<string, number>();
 
-	const poll = (dir: string) => {
+	const poll = (ns: string) => {
+		const dir = join(ROOT, ns);
 		let entries: string[];
 		try {
 			entries = readdirSync(dir);
@@ -125,23 +132,24 @@ export default function (pi: ExtensionAPI) {
 		for (const entry of entries) {
 			if (!entry.endsWith(".done")) continue;
 			const name = entry.slice(0, -5);
+			const key = `${ns}/${name}`;
 			const done = join(dir, entry);
 			const ended = mtime(done);
 			if (!ended) continue;
-			if (handled.get(name) === ended) continue;
+			if (handled.get(key) === ended) continue;
 
 			const code = readDone(done);
 			if (code === undefined) continue; // still being written
 
-			// `ptmux wait` consumed this outcome already; stay quiet.
+			// The model already read this outcome; stay quiet.
 			if (mtime(join(dir, `${name}.ack`)) >= ended) {
-				handled.set(name, ended);
+				handled.set(key, ended);
 				continue;
 			}
 
 			// Claim it before sending: a throwing send must not loop. It must not
 			// take the poller down either, hence the catch around the send.
-			handled.set(name, ended);
+			handled.set(key, ended);
 
 			const log = join(dir, `${name}.log`);
 			const bytes = sizeOf(log);
@@ -149,18 +157,18 @@ export default function (pi: ExtensionAPI) {
 			const parts = [`${name} finished`, `exit=${code}`];
 			if (started) parts.push(`elapsed=${since(ended - started)}`);
 			if (bytes >= CAP) parts.push("capped=1");
-			parts.push(`log=${log}`);
+			parts.push(`job logs ${name}`);
 			const body = tail(log, TAIL_LINES);
 
 			try {
 				pi.sendMessage(
 					{
-						customType: "ptmux",
+						customType: "job",
 						content: [parts.join(" · "), body && "---", body]
 							.filter(Boolean)
 							.join("\n"),
 						display: true,
-						details: { name, exit: code, log },
+						details: { name, namespace: ns, exit: code, log },
 					},
 					{ deliverAs: "followUp", triggerTurn: true },
 				);
@@ -173,20 +181,23 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		clearInterval(timer);
 		handled = new Map<string, number>();
-		const ns = deriveNs(process.env, ctx.sessionManager.getSessionId());
-		const dir = join(ROOT, ns);
+		const namespaces = deriveNamespaces(process.env, ctx.sessionManager.getSessionId());
 
 		// Tasks that ended before this session started are history, not news.
 		// Without this, /resume would replay every finished task at once.
-		if (existsSync(dir)) {
+		for (const ns of namespaces) {
+			const dir = join(ROOT, ns);
+			if (!existsSync(dir)) continue;
 			for (const entry of readdirSync(dir)) {
 				if (!entry.endsWith(".done")) continue;
 				const ended = mtime(join(dir, entry));
-				if (ended) handled.set(entry.slice(0, -5), ended);
+				if (ended) handled.set(`${ns}/${entry.slice(0, -5)}`, ended);
 			}
 		}
 
-		timer = setInterval(() => poll(dir), POLL_MS);
+		timer = setInterval(() => {
+			for (const ns of namespaces) poll(ns);
+		}, POLL_MS);
 		// Never keep the process alive on this timer alone.
 		timer.unref?.();
 	});

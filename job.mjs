@@ -16,8 +16,8 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-const SOCKET = "ptmux";
-const ROOT = join(tmpdir(), "ptmux");
+const SOCKET = "pi-job";
+const ROOT = join(tmpdir(), "pi-job");
 const CAP = 100 * 1024 * 1024;
 const CAP_BLOCKS = 102400;
 const SWEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -25,24 +25,24 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 const NS_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,15}$/;
 
 const USAGE = `usage:
-  ptmux start <name> [--cwd <dir>] [--timeout <sec>] -- <cmd> [args...]
-  ptmux status <name>
-  ptmux logs <name> [-n <lines>]
-  ptmux wait <name> [--timeout <sec>] [-n <lines>]
-  ptmux send <name> -- <keys...>
-  ptmux attach <name>
-  ptmux kill <name>
-  ptmux ls [--all]
-  ptmux raw -- <tmux args...>
+  job start <name> [--cwd <dir>] [--timeout <sec>] -- <cmd> [args...]
+  job status <name>
+  job logs <name> [-n <lines>]
+  job wait <name> [--timeout <sec>] [-n <lines>]
+  job send <name> -- <keys...>
+  job attach <name>
+  job kill <name>
+  job ls [--all]
+  job raw -- <tmux args...>
 
 environment:
-  PTMUX_NS     namespace (default: last 8 chars of PI_SESSION_ID, else parent pid)
+  JOB_NS       namespace (default: last 8 chars of PI_SESSION_ID, else parent pid)
 
 exit codes:
   0 done   2 usage  3 vanished  4 wait timed out   other: the command's own exit code`;
 
 function die(message, code = 2) {
-	console.error(`ptmux: ${message}`);
+	console.error(`job: ${message}`);
 	process.exit(code);
 }
 
@@ -92,7 +92,7 @@ function intFlag(argv, name, fallback) {
 }
 
 function namespace(argv) {
-	const explicit = takeFlag(argv, "--ns") ?? process.env.PTMUX_NS;
+	const explicit = takeFlag(argv, "--ns") ?? process.env.JOB_NS;
 	const derived =
 		explicit || (process.env.PI_SESSION_ID ?? "").slice(-8) || `p${process.ppid}`;
 	if (!NS_RE.test(derived)) die(`bad namespace: ${derived}`);
@@ -304,12 +304,21 @@ function cmdStart(argv) {
 	return 0;
 }
 
+// Reading a settled task IS consuming its outcome, whichever verb did the
+// reading. Without this only `wait` silenced the notifier, so a model that read
+// the log with `status`/`logs` got the same task announced back as a new turn.
+function acknowledge(info) {
+	if (info.state !== "exited") return;
+	writeFileSync(info.path.ack, String(Date.now()));
+}
+
 function cmdStatus(argv) {
 	const ns = namespace(argv);
 	const name = taskName(argv);
 	const info = describe(ns, name);
 	if (!info) die(`no such task: ${name}`, 3);
 	console.log(line(info, name));
+	acknowledge(info);
 	return 0;
 }
 
@@ -322,6 +331,7 @@ function cmdLogs(argv) {
 	console.log(line(info, name));
 	const body = tail(info.path.log, Math.min(lines, 200));
 	if (body) console.log(body);
+	acknowledge(info);
 	return 0;
 }
 
@@ -343,20 +353,20 @@ async function cmdWait(argv) {
 			const body = tail(info.path.log, Math.min(lines, 200));
 			if (body) console.log(body);
 			// The caller has the outcome; do not let the notifier repeat it.
-			writeFileSync(info.path.ack, String(Date.now()));
+			acknowledge(info);
 			return info.exit;
 		}
 		vanished = info.state === "gone" ? vanished + 1 : 0;
 		if (vanished > 3) {
 			console.log(line(info, name));
-			console.error(`ptmux: ${name} vanished without writing an exit code`);
+			console.error(`job: ${name} vanished without writing an exit code`);
 			return 3;
 		}
 		await sleep(200);
 	}
 	const info = describe(ns, name);
 	if (info) console.log(line(info, name));
-	console.error(`ptmux: ${name} still running`);
+	console.error(`job: ${name} still running`);
 	return 4;
 }
 
@@ -376,7 +386,7 @@ function cmdAttach(argv) {
 	const name = taskName(argv);
 	const info = describe(ns, name);
 	if (!info) die(`no such task: ${name}`, 3);
-	if (info.state !== "running") die(`${name} is ${info.state}; use: ptmux logs ${name}`, 3);
+	if (info.state !== "running") die(`${name} is ${info.state}; use: job logs ${name}`, 3);
 	const verb = process.env.TMUX ? "switch-client" : "attach-session";
 	const result = spawnSync(
 		"tmux",
@@ -437,6 +447,7 @@ const COMMANDS = {
 	attach: cmdAttach,
 	kill: cmdKill,
 	ls: cmdList,
+	list: cmdList,
 	raw: cmdRaw,
 };
 

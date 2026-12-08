@@ -1,15 +1,15 @@
 /**
- * ptmux bash guard
+ * job bash guard
  *
  * Pi's bash tool has no default timeout, so one command that never returns
  * blocks the turn with nothing to bound it. This extension gives every call a
  * deadline the model did not have to guess: a call without an explicit `timeout`
- * gets `PTMUX_BASH_TIMEOUT` (60 s by default), and the process is killed when it
+ * gets `JOB_BASH_TIMEOUT` (60 s by default), and the process is killed when it
  * expires.
  *
  * The timeout message is where the model learns what to do instead, so it is
  * extended with the two ways out: an explicit `timeout` for a command that
- * genuinely needs to block, or `ptmux start` for one that should outlive the
+ * genuinely needs to block, or `job start` for one that should outlive the
  * turn.
  *
  * An explicit `timeout` from the model is left alone: it is a statement of
@@ -22,7 +22,7 @@ const DEFAULT_TIMEOUT_SECONDS = 60;
 const TIMEOUT_STATUS = /Command timed out after (\d+) seconds/;
 
 function configuredTimeout(): number | undefined {
-	const raw = process.env.PTMUX_BASH_TIMEOUT;
+	const raw = process.env.JOB_BASH_TIMEOUT;
 	if (raw === undefined || raw === "") return DEFAULT_TIMEOUT_SECONDS;
 	const seconds = Number(raw);
 	if (!Number.isFinite(seconds) || seconds < 0) return DEFAULT_TIMEOUT_SECONDS;
@@ -49,8 +49,8 @@ export default function (pi: ExtensionAPI) {
 
 		const hint = [
 			`\`bash\` stopped this command after ${match[1]}s; commands do not outlive the turn.`,
-			`To let it run, start it detached: \`ptmux start <name> -- <cmd>\` keeps running after the turn and wakes you with its exit code and output tail when it finishes.`,
-			`To block on it here instead, pass \`timeout: <seconds>\`.`,
+			`To let it run, start it detached: \`job start <name> -- <cmd>\` keeps running after the turn and wakes you with its exit code and output tail when it finishes.`,
+			`If this turn needs the answer now, keep blocking: pass \`timeout: <seconds>\`, or start it as a job and block on \`job wait <name>\`.`,
 		].join("\n");
 
 		return {

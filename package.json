@@ -1,38 +1,46 @@
 {
-	"name": "ptmux",
+	"name": "pi-job",
 	"version": "0.1.0",
-	"description": "Run shell commands that outlive the turn in a private tmux server",
+	"description": "Run shell commands that outlive the turn as named jobs in a private tmux server",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/phakeandy/pi-ptmux.git"
+		"url": "git+https://github.com/phakeandy/pi-job.git"
 	},
-	"homepage": "https://github.com/phakeandy/pi-ptmux#readme",
+	"homepage": "https://github.com/phakeandy/pi-job#readme",
 	"bugs": {
-		"url": "https://github.com/phakeandy/pi-ptmux/issues"
+		"url": "https://github.com/phakeandy/pi-job/issues"
 	},
 	"type": "module",
 	"bin": {
-		"ptmux": "./ptmux.mjs"
+		"job": "./job.mjs"
 	},
 	"files": [
-		"ptmux.mjs",
+		"job.mjs",
 		"extensions",
 		"skills",
 		"DESIGN.md"
 	],
 	"pi": {
-		"extensions": ["./extensions/ptmux-notify.ts", "./extensions/bash-guard.ts"],
-		"skills": ["./skills"]
+		"extensions": [
+			"./extensions/notify.ts",
+			"./extensions/bash-guard.ts"
+		],
+		"skills": [
+			"./skills"
+		]
 	},
 	"keywords": [
 		"pi-package",
 		"tmux",
 		"background",
-		"detached",
-		"cli"
+		"job",
+		"detached"
 	],
 	"engines": {
 		"node": ">=18"
 	},
-	"license": "MIT"
+	"license": "MIT",
+	"scripts": {
+		"test": "node --test test/*.test.mjs"
+	}
 }
